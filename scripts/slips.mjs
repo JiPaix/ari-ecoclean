@@ -29,7 +29,9 @@ function barcode(text, left, top, height = 147) {
   let x = left
   let bars = ''
   for (const char of `*${text}*`) {
-    const pattern = PATTERNS[ALPHABET.indexOf(char)]
+    const index = ALPHABET.indexOf(char)
+    if (index < 0) throw new Error(`"${char}" in "${text}" has no Code 39 pattern`)
+    const pattern = PATTERNS[index]
     for (let i = 0; i < 9; i++) {
       const width = pattern & (1 << (8 - i)) ? WIDE : NARROW
       if (i % 2 === 0) bars += `<rect x="${x}" y="${top}" width="${width}" height="${height}"/>`

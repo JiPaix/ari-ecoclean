@@ -21,9 +21,6 @@ const NativeDetector = (globalThis as { BarcodeDetector?: DetectorClass }).Barco
 // The decoded band: the middle 40 % of the visible frame's height.
 const BAND = 0.4
 
-// Set once the scan stalled with the built-in detector, so the retry decodes with ZXing instead.
-let nativeDetectorFailed = false
-
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)))
@@ -32,14 +29,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 
 type Decode = (canvas: HTMLCanvasElement) => Promise<string[]>
 
-async function decoder(): Promise<{ decode: Decode; native: boolean }> {
-  if (NativeDetector && !nativeDetectorFailed && (await NativeDetector.getSupportedFormats()).includes('code_39')) {
-    const detector = new NativeDetector({ formats: ['code_39'] })
-    return { decode: async canvas => (await detector.detect(canvas)).map(b => b.rawValue), native: true }
-  }
-  // Loaded now, so a failed download brings up the retry screen; purged then, since ZXing keeps a
-  // failed load and would hand it to every retry. Purging also drops the overrides, which would
-  // send the retry to ZXing's CDN: they are set again. A stalled download counts as failed.
+async function zxingDecoder(): Promise<Decode> {
+  // Loaded now, so a failed download shows; purged then, since ZXing keeps a failed load and
+  // would hand it to every retry. Purging also drops the overrides, which would send the retry
+  // to ZXing's CDN: they are set again. A stalled download counts as failed.
   try {
     await withTimeout(getZXingModule(), 20000, 'le lecteur de codes-barres ne se charge pas')
   } catch (error) {
@@ -47,12 +40,39 @@ async function decoder(): Promise<{ decode: Decode; native: boolean }> {
     setZXingModuleOverrides(zxingOverrides)
     throw error
   }
-  const decode: Decode = async canvas => {
+  return async canvas => {
     const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
     const codes = await readBarcodes(image, { formats: ['Code39'], maxNumberOfSymbols: 8 })
     return codes.filter(c => c.isValid).map(c => c.text)
   }
-  return { decode, native: false }
+}
+
+// The built-in detector where the browser has a working one for Code 39, else ZXing. A built-in
+// detector hanging for 2 s on a frame, or failing on 10 in a row, hands over to ZXing for the
+// rest of the scan, well within the first frame's 15 s (useStallWatch).
+const HUNG = 'built-in barcode detector hung'
+
+async function decoder(): Promise<Decode> {
+  let detector: Detector
+  try {
+    if (!NativeDetector || !(await NativeDetector.getSupportedFormats()).includes('code_39')) return zxingDecoder()
+    detector = new NativeDetector({ formats: ['code_39'] })
+  } catch {
+    return zxingDecoder()
+  }
+  let failures = 0
+  let fallback: Decode | undefined
+  return async canvas => {
+    if (fallback) return fallback(canvas)
+    try {
+      const codes = await withTimeout(detector.detect(canvas), 2000, HUNG)
+      failures = 0
+      return codes.map(b => b.rawValue)
+    } catch (error) {
+      if ((error as Error).message === HUNG || ++failures >= 10) fallback = await zxingDecoder()
+      throw error
+    }
+  }
 }
 
 // The back camera at the highest resolution it offers. Chrome on Android may pick an ultra-wide,
@@ -105,13 +125,10 @@ export function Scanner({ onScan }: { onScan: (code: string) => void }) {
 function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onError: (message: string) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const addCodes = useScanAnswer(onScan)
-  // Watched from the first frame the decoder can take: the camera and ZXing's download have their
-  // own time limits before that.
-  const [decoderKind, setDecoder] = useState<'native' | 'zxing' | null>(null)
-  const decoded = useStallWatch(decoderKind !== null, () => {
-    nativeDetectorFailed ||= decoderKind === 'native'
-    onError('le lecteur de codes-barres ne répond pas')
-  })
+  // Watched once the decoder is ready: the camera and ZXing's download have their own time
+  // limits before that.
+  const [ready, setReady] = useState(false)
+  const decoded = useStallWatch(ready, () => onError('le lecteur de codes-barres ne répond pas'))
 
   useEffect(() => {
     let stopped = false
@@ -131,8 +148,8 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       video.current!.srcObject = stream
       // play() waits for a first frame, which a stream that sends none never gives.
       await withTimeout(video.current!.play(), 5000, "la caméra n'envoie pas d'image")
-      const { decode, native } = await decoder()
-      setDecoder(native ? 'native' : 'zxing')
+      const decode = await decoder()
+      setReady(true)
       while (!stopped) {
         await new Promise(requestAnimationFrame)
         // A stream that restarts, after a lens switch for one, briefly has no frame.

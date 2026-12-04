@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
+import { toClean } from '../parts/index.ts'
 import { pickPart, readCounter } from '../parts/scan.ts'
 import { slips } from './slips.mjs'
 
@@ -10,9 +11,6 @@ prepareZXingModule({
   overrides: { wasmBinary: readFileSync(new URL('../node_modules/zxing-wasm/dist/reader/zxing_reader.wasm', import.meta.url)) },
   fireImmediately: true,
 })
-
-const list = name => JSON.parse(readFileSync(new URL(`../parts/${name}`, import.meta.url)))
-const toClean = new Set([...list('export.json'), ...list('extra.json')])
 
 for (const slip of await slips()) {
   test(`ZXing reads ${slip.name}`, async () => {
