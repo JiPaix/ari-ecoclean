@@ -1,0 +1,86 @@
+# Builds the Android APK on every push. A v* tag also publishes it as a GitHub release.
+name: Android APK
+
+on:
+  push:
+    # Dependabot branches cannot read the signing secrets.
+    branches: ['**', '!dependabot/**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# An explicit bash adds pipefail, which the apksigner check relies on.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # versionCode rises with every run, so each APK installs over the last; a v* tag names the version.
+      - run: >-
+          jq --argjson code "$GITHUB_RUN_NUMBER" --arg tag "$TAG"
+          '.expo.android.versionCode = $code | if $tag != "" then .expo.version = $tag[1:] end'
+          app.json > "$RUNNER_TEMP/app.json" && mv "$RUNNER_TEMP/app.json" app.json
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - run: npx expo prebuild --platform android --no-install
+      - run: base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.p12"
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      # 32- and 64-bit ARM cover every phone; the x86 builds only serve emulators.
+      # The injected signing properties replace the debug key the generated project signs with.
+      - run: >-
+          ./gradlew assembleRelease
+          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.p12"
+          -Pandroid.injected.signing.store.password="$PASSWORD"
+          -Pandroid.injected.signing.key.alias=ecoclean
+          -Pandroid.injected.signing.key.password="$PASSWORD"
+        working-directory: android
+        env:
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      # Fails the build unless the APK carries the release certificate.
+      - run: >-
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify --print-certs
+          android/app/build/outputs/apk/release/app-release.apk
+          | grep -F 'CN=Ari Ecoclean'
+      - run: mv android/app/build/outputs/apk/release/app-release.apk ecoclean.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ecoclean-apk
+          path: ecoclean.apk
+
+  # Only this job may write to the repository, and only for a v* tag.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ecoclean-apk
+      - run: gh release create "$GITHUB_REF_NAME" ecoclean.apk --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
