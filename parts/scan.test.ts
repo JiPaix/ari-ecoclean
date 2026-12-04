@@ -34,6 +34,7 @@ test('a code read once is not confirmed', () => {
   const confirmed = confirm(['350A30000100', '20002620436'])
   assert.deepEqual(confirmed, ['350A30000100', '20002620436'])
   assert.equal(pickPart(confirmed, new Set()), '350A30000100')
+  assert.deepEqual(confirmer()(['350A3000100', '350A3000100']), [])
 })
 
 test('without a listed part, the first part number answers', () => {

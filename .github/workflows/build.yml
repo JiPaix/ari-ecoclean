@@ -52,9 +52,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - run: npm ci
       # versionCode rises with every run, so each APK installs over the last; a v* tag names the version.
+      # The 100 clears the codes 1 to 6 of the APKs this workflow built as android.yml, whose run
+      # numbers it did not keep.
       - run: >-
           jq --argjson code "$GITHUB_RUN_NUMBER" --arg tag "$TAG"
-          '.expo.android.versionCode = $code | if $tag != "" then .expo.version = $tag[1:] end'
+          '.expo.android.versionCode = $code + 100 | if $tag != "" then .expo.version = $tag[1:] end'
           app.json > "$RUNNER_TEMP/app.json" && mv "$RUNNER_TEMP/app.json" app.json
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

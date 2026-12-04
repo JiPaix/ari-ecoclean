@@ -1,4 +1,5 @@
-// Builds parts/export.json, the part numbers of the newest parts/*.xlsx export (kept out of git).
+// Builds parts/export.json, the part numbers of the newest parts/*.xlsx export (kept out of git),
+// or writes them to the file given as argument (the pre-commit hook's check).
 // The app adds parts/extra.json, the references the export lacks, by itself.
 import { readdirSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -27,5 +28,6 @@ for (const row of rows) {
   if (isPartNumber(part)) parts.add(part)
 }
 
-writeFileSync(new URL('export.json', dir), JSON.stringify([...parts].sort(), null, 2) + '\n')
-console.log(`parts/export.json: ${parts.size} part numbers from ${xlsx}`)
+const out = process.argv[2] ?? fileURLToPath(new URL('export.json', dir))
+writeFileSync(out, JSON.stringify([...parts].sort(), null, 2) + '\n')
+console.log(`${out}: ${parts.size} part numbers from ${xlsx}`)

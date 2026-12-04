@@ -43,7 +43,12 @@ async function openBackCamera(): Promise<MediaStream> {
   const current = stream.getVideoTracks()[0].getSettings().deviceId
   if (backs.length < 2 || backs[0].deviceId === current) return stream
   stream.getTracks().forEach(t => t.stop())
-  return navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
+  } catch {
+    // Some phones refuse that camera, or have not released the first one yet: keep the default.
+    return navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: 'environment' } } })
+  }
 }
 
 // A hidden page, as when the user switches apps, releases the camera; Safari would otherwise

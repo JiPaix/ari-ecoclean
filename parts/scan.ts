@@ -34,7 +34,8 @@ export function confirmer(): (codes: string[]) => string[] {
   const counts = new Map<string, number>()
   const confirmed: string[] = []
   return codes => {
-    for (const code of codes) {
+    // A code twice in one frame is still one read.
+    for (const code of new Set(codes)) {
       const count = (counts.get(code) ?? 0) + 1
       counts.set(code, count)
       if (count === 2) confirmed.push(code)

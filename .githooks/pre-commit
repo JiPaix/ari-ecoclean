@@ -8,7 +8,10 @@ if [ "$staged" != parts/export.json ] && printf '%s\n' "$staged" | grep -qx part
 fi
 find parts -maxdepth 1 -name '*.xlsx' ! -name '~$*' | grep -q . || exit 0
 command -v npm >/dev/null || { echo 'pre-commit: npm not on PATH, parts/export.json left unchecked' >&2; exit 0; }
-npm run -s parts >/dev/null || exit 1
-git diff --quiet -- parts/export.json && exit 0
-echo 'parts/export.json changed with the Excel export: commit it alone first (git commit parts/export.json).' >&2
+# Built aside, so an unstaged edit of parts/export.json is left alone.
+built=$(mktemp)
+trap 'rm -f "$built"' EXIT
+npm run -s parts -- "$built" >/dev/null || exit 1
+git show :parts/export.json | cmp -s - "$built" && exit 0
+echo 'parts/export.json does not match the Excel export: run npm run parts, then commit it alone.' >&2
 exit 1
