@@ -1,0 +1,113 @@
+// The browsers' scanner. Chrome on Android decodes with its built-in BarcodeDetector (Google's
+// engine); Safari, which lacks it, with ZXing compiled to WebAssembly. Only a horizontal band
+// across the middle of the frame is decoded, at the camera's full resolution.
+import { useEffect, useRef, useState } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
+import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
+import { Button, styles } from './ui'
+import { useScanAnswer } from './useScanAnswer'
+
+// Served from public/ by the site itself (npm run wasm), not from a CDN.
+prepareZXingModule({
+  overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? `${process.env.EXPO_BASE_URL}/${path}` : prefix + path) },
+})
+
+type Detector = { detect(source: HTMLCanvasElement): Promise<{ rawValue: string }[]> }
+type DetectorClass = { new (options: { formats: string[] }): Detector; getSupportedFormats(): Promise<string[]> }
+const NativeDetector = (globalThis as { BarcodeDetector?: DetectorClass }).BarcodeDetector
+
+// The decoded band: the middle 40 % of the frame's height.
+const BAND = 0.4
+
+async function decoder(): Promise<(canvas: HTMLCanvasElement) => Promise<string[]>> {
+  if (NativeDetector && (await NativeDetector.getSupportedFormats()).includes('code_39')) {
+    const detector = new NativeDetector({ formats: ['code_39'] })
+    return async canvas => (await detector.detect(canvas)).map(b => b.rawValue)
+  }
+  return async canvas => {
+    const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    const codes = await readBarcodes(image, { formats: ['Code39'], maxNumberOfSymbols: 8 })
+    return codes.filter(c => c.isValid).map(c => c.text)
+  }
+}
+
+// The back camera at the highest resolution it offers. Among several back cameras (wide,
+// ultra-wide, telephoto), the first by label is the main one on iPhones ("Back Camera") and on
+// Android ("camera2 0"); the ultra-wide cannot focus on a slip held close.
+async function openBackCamera(): Promise<MediaStream> {
+  const video = { width: { ideal: 2560 }, height: { ideal: 1440 } }
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: 'environment' } } })
+  const backs = (await navigator.mediaDevices.enumerateDevices())
+    .filter(d => d.kind === 'videoinput' && /back|arrière|environment/i.test(d.label))
+    .sort((a, b) => a.label.localeCompare(b.label))
+  const current = stream.getVideoTracks()[0].getSettings().deviceId
+  if (backs.length < 2 || backs[0].deviceId === current) return stream
+  stream.getTracks().forEach(t => t.stop())
+  return navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
+}
+
+export function Scanner({ onScan }: { onScan: (code: string) => void }) {
+  const [error, setError] = useState<string | null>(null)
+  if (error !== null) {
+    return (
+      <>
+        <Text style={styles.label}>Erreur de la caméra : {error}</Text>
+        <Button label="RÉESSAYER" onPress={() => setError(null)} />
+      </>
+    )
+  }
+  return <LiveCamera onScan={onScan} onError={setError} />
+}
+
+function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onError: (message: string) => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const addCodes = useScanAnswer(onScan)
+
+  useEffect(() => {
+    let stopped = false
+    let stream: MediaStream | undefined
+    const canvas = document.createElement('canvas')
+    ;(async () => {
+      stream = await openBackCamera()
+      if (stopped) return stream.getTracks().forEach(t => t.stop())
+      const track = stream.getVideoTracks()[0]
+      // Chrome on Android can be asked to keep focusing; Safari always does.
+      const focusModes = (track.getCapabilities() as { focusMode?: string[] }).focusMode ?? []
+      if (focusModes.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })
+      video.current!.srcObject = stream
+      await video.current!.play()
+      const decode = await decoder()
+      while (!stopped) {
+        await new Promise(requestAnimationFrame)
+        // A stream that restarts, after a lens switch for one, briefly has no frame.
+        const { videoWidth: w, videoHeight: h } = video.current!
+        if (w === 0 || h === 0) continue
+        const band = Math.round(h * BAND)
+        canvas.width = w
+        canvas.height = band
+        canvas.getContext('2d', { willReadFrequently: true })!.drawImage(video.current!, 0, (h - band) / 2, w, band, 0, 0, w, band)
+        addCodes(await decode(canvas))
+      }
+    })().catch(e => stopped || onError(e instanceof Error ? e.message : String(e)))
+    return () => {
+      stopped = true
+      stream?.getTracks().forEach(t => t.stop())
+    }
+  }, [addCodes, onError])
+
+  const shade = (1 - BAND) / 2
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      {/* playsInline keeps Safari from opening the stream full screen. */}
+      <video ref={video} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      <View style={[local.shade, { top: 0, height: `${shade * 100}%` }]} />
+      <View style={[local.shade, { bottom: 0, height: `${shade * 100}%` }]}>
+        <Text style={styles.label}>Placez le code-barres de la référence dans la bande claire</Text>
+      </View>
+    </View>
+  )
+}
+
+const local = StyleSheet.create({
+  shade: { position: 'absolute', left: 0, right: 0, backgroundColor: 'rgba(0, 0, 0, 0.5)', justifyContent: 'center' },
+})

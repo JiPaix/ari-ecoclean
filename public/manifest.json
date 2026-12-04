@@ -1,0 +1,11 @@
+{
+  "name": "Ecoclean",
+  "short_name": "Ecoclean",
+  "start_url": "/ari-ecoclean/",
+  "scope": "/ari-ecoclean/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#334155",
+  "theme_color": "#334155",
+  "icons": [{ "src": "icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}

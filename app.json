@@ -7,7 +7,9 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.jipaix.ariecoclean",
-      "permissions": ["android.permission.CAMERA"],
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -15,6 +17,14 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Ecoclean"
+    },
+    "experiments": {
+      "baseUrl": "/ari-ecoclean"
     }
   }
 }

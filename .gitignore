@@ -52,3 +52,6 @@ parts/*.xlsx
 
 # Fake store slips, drawn by `npm run slips` for the self-test build
 selftest/slips.json
+
+# Copied from node_modules by `npm run wasm` for the web scanner
+public/zxing_reader.wasm
