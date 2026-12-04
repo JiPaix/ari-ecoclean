@@ -1,14 +1,17 @@
 // Shared by the scanner (App.tsx) and the list builder (scripts/parts.mjs).
 
-// The document carries other barcodes (order numbers, locations…): only part numbers pass.
+// The document carries other barcodes: the order number, quantity and lot hold no letter, and
+// the store code (such as "PL6GHMGA1") holds MGA, MAD or CGA. Only part numbers pass.
 export function isPartNumber(code: string): boolean {
   return (
     code.length >= 5 &&
+    /[A-Z]/.test(code) &&
     !code.startsWith('000') &&
     !code.startsWith('2000') &&
     !code.startsWith('02000') &&
     !code.includes('MAD') &&
-    !code.includes('CGA')
+    !code.includes('CGA') &&
+    !code.includes('MGA')
   )
 }
 

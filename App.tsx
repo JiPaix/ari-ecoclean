@@ -8,8 +8,9 @@ import exportParts from './parts/export.json'
 import extraParts from './parts/extra.json'
 
 const toClean = new Set([...exportParts, ...extraParts])
-// Kept outside the component: the scanner output is rebuilt whenever this array changes identity.
-const barcodeFormats: TargetBarcodeFormat[] = ['all-formats']
+// Every barcode on the store slip is Code 39. Kept outside the component: the scanner output
+// is rebuilt whenever this array changes identity.
+const barcodeFormats: TargetBarcodeFormat[] = ['code-39']
 
 function isToClean(code: string): boolean {
   return toClean.has(partNumber(code))
