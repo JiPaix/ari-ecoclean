@@ -15,6 +15,7 @@ export function useScanAnswer(onScan: (code: string) => void): (codes: string[])
     return () => {
       closed.current = true
       clearTimeout(answer.current)
+      answer.current = undefined
     }
   }, [])
 

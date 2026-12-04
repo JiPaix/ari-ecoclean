@@ -8,9 +8,10 @@ import { CameraRetry, styles } from './ui'
 import { useScanAnswer } from './useScanAnswer'
 
 // Served from public/ by the site itself (npm run wasm), not from a CDN.
-setZXingModuleOverrides({
+const zxingOverrides = {
   locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? `${process.env.EXPO_BASE_URL}/${path}` : prefix + path),
-})
+}
+setZXingModuleOverrides(zxingOverrides)
 
 type Detector = { detect(source: HTMLCanvasElement): Promise<{ rawValue: string }[]> }
 type DetectorClass = { new (options: { formats: string[] }): Detector; getSupportedFormats(): Promise<string[]> }
@@ -25,11 +26,13 @@ async function decoder(): Promise<(canvas: HTMLCanvasElement) => Promise<string[
     return async canvas => (await detector.detect(canvas)).map(b => b.rawValue)
   }
   // Loaded now, so a failed download brings up the retry screen; purged then, since ZXing keeps a
-  // failed load and would hand it to every retry.
+  // failed load and would hand it to every retry. Purging also drops the overrides, which would
+  // send the retry to ZXing's CDN: they are set again.
   try {
     await getZXingModule()
   } catch (error) {
     purgeZXingModule()
+    setZXingModuleOverrides(zxingOverrides)
     throw error
   }
   return async canvas => {
@@ -104,7 +107,12 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
       }
       video.current!.srcObject = stream
-      await video.current!.play()
+      // play() waits for a first frame, which a stream that sends none never gives.
+      let noFrame: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        video.current!.play(),
+        new Promise((_, reject) => (noFrame = setTimeout(() => reject(new Error("la caméra n'envoie pas d'image")), 5000))),
+      ]).finally(() => clearTimeout(noFrame))
       const decode = await decoder()
       let lastFrame = performance.now()
       while (!stopped) {

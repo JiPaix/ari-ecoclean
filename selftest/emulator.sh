@@ -17,4 +17,6 @@ until log | grep -q 'SCANTEST \(DONE\|ERROR\)'; do
   sleep 2
 done
 log | grep SCANTEST
-! log | grep -q 'SCANTEST \(FAIL\|ERROR\)'
+# The verdict comes from the final count, which no earlier line pushed out of the log can hide.
+done=$(log | sed -n 's/.*SCANTEST DONE \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' | tail -1)
+[ -n "$done" ] && [ "${done% *}" = "${done#* }" ]

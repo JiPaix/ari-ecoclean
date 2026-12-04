@@ -17,9 +17,11 @@ defaults:
   run:
     shell: bash
 
+# A newer push cancels an older run, except on main: cutting short its Pages deployment can leave
+# that deployment stuck, so runs on main queue instead.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # Type check, scan rules, and ZXing reading the fake store slips of scripts/slips.mjs.
@@ -123,10 +125,6 @@ jobs:
   pages:
     if: github.ref == 'refs/heads/main'
     needs: web
-    # A deployment cut short can stay stuck: a newer push waits for it rather than cancel it.
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       pages: write
