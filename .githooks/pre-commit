@@ -1,7 +1,8 @@
 #!/bin/sh
 # parts/export.json holds the part numbers of the parts/*.xlsx export (kept out of git), built by
-# scripts/parts.mjs with the rules of parts/scan.ts. A commit of any of the three goes alone (the
-# rules may bring the list they produce), and is checked against the export when there is one.
+# scripts/parts.mjs with the rules of parts/scan.ts. A commit of the list holds nothing else but
+# those rules, and a commit of the list or its rules is checked against the export when there is
+# one.
 builders='^(parts/export\.json|parts/scan\.ts|scripts/parts\.mjs)$'
 staged=$(git diff --cached --name-only)
 if ! git cat-file -e :parts/export.json 2>/dev/null; then

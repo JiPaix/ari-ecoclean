@@ -48,8 +48,10 @@ async function zxingDecoder(): Promise<Decode> {
 }
 
 // The built-in detector where the browser has a working one for Code 39, else ZXing. A built-in
-// detector hanging for 2 s on a frame, or failing on 10 in a row, hands over to ZXing for the
-// rest of the scan, well within the first frame's 15 s (useStallWatch).
+// detector hanging on a frame (10 s for the first, which loads its model, then 2 s) or failing on
+// 10 in a row hands over to ZXing for the rest of the scan. ZXing loads meanwhile, so the switch
+// does not wait on its download; if that load failed, frames go on failing until useStallWatch
+// brings up the retry screen.
 const HUNG = 'built-in barcode detector hung'
 
 async function decoder(): Promise<Decode> {
@@ -60,16 +62,20 @@ async function decoder(): Promise<Decode> {
   } catch {
     return zxingDecoder()
   }
+  const zxing = zxingDecoder()
+  zxing.catch(() => {})
+  let detected = false
   let failures = 0
   let fallback: Decode | undefined
   return async canvas => {
     if (fallback) return fallback(canvas)
     try {
-      const codes = await withTimeout(detector.detect(canvas), 2000, HUNG)
+      const codes = await withTimeout(detector.detect(canvas), detected ? 2000 : 10000, HUNG)
+      detected = true
       failures = 0
       return codes.map(b => b.rawValue)
     } catch (error) {
-      if ((error as Error).message === HUNG || ++failures >= 10) fallback = await zxingDecoder()
+      if ((error as Error).message === HUNG || ++failures >= 10) fallback = await zxing
       throw error
     }
   }
