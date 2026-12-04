@@ -26,6 +26,12 @@ export function partNumber(code: string): string {
   return code.split('_')[0].split('-')[0].trim()
 }
 
+// The codes read at least twice. Code 39 carries no check digit, so a misread (such as
+// "350A3000100" for "350A30000100") looks valid; it seldom repeats identically.
+export function readTwice(codes: string[]): string[] {
+  return codes.filter((code, i) => codes.indexOf(code) !== i)
+}
+
 // The part number among scanned codes: one on the cleaning list wins over any other.
 export function pickPart(codes: string[], toClean: ReadonlySet<string>): string | undefined {
   const parts = codes.map(c => c.trim()).filter(isPartNumber)

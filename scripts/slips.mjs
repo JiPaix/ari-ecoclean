@@ -2,17 +2,14 @@
 // slip, with made-up order, lot and part numbers, each straight, tilted, blurred, far and under
 // glare. scripts/slips.test.mjs reads them with ZXing; run directly, this writes them to
 // selftest/slips.json for the ML Kit self-test build.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { prepareZXingModule, writeBarcode } from 'zxing-wasm/writer'
 
-prepareZXingModule({
-  overrides: { wasmBinary: readFileSync(new URL('../node_modules/zxing-wasm/dist/writer/zxing_writer.wasm', import.meta.url)) },
-  fireImmediately: true,
-})
-
-const W = 1240
-const H = 1754
+// A4 at 200 dpi. Bars are 3 px narrow and 9 px wide, a 3:1 ratio as on a normal print.
+const W = 1654
+const H = 2339
+const NARROW = 3
+const WIDE = 9
 
 // One part on the cleaning list, one not on it.
 const contents = [
@@ -20,53 +17,60 @@ const contents = [
   { name: 'unlisted', of: '20009990002', part: '350A30000100', quantity: '   1', lot: '0019990002' },
 ]
 
-async function barcode(text, left, top, height = 110) {
-  const { image } = await writeBarcode(text, { format: 'Code39', scale: 3, withQuietZones: true })
-  const input = await sharp(Buffer.from(await image.arrayBuffer()))
-    .resize({ height, fit: 'fill', kernel: 'nearest' })
-    .png()
-    .toBuffer()
-  return { input, left, top }
+// Code 39: nine elements per character, bar first, a set bit for a wide one (ZXing's table).
+const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*'
+const PATTERNS = [
+  0x034, 0x121, 0x061, 0x160, 0x031, 0x130, 0x070, 0x025, 0x124, 0x064, 0x109, 0x049, 0x148, 0x019, 0x118,
+  0x058, 0x00d, 0x10c, 0x04c, 0x01c, 0x103, 0x043, 0x142, 0x013, 0x112, 0x052, 0x007, 0x106, 0x046, 0x016,
+  0x181, 0x0c1, 0x1c0, 0x091, 0x190, 0x0d0, 0x085, 0x184, 0x0c4, 0x0a8, 0x0a2, 0x08a, 0x02a, 0x094,
+]
+
+function barcode(text, left, top, height = 147) {
+  let x = left
+  let bars = ''
+  for (const char of `*${text}*`) {
+    const pattern = PATTERNS[ALPHABET.indexOf(char)]
+    for (let i = 0; i < 9; i++) {
+      const width = pattern & (1 << (8 - i)) ? WIDE : NARROW
+      if (i % 2 === 0) bars += `<rect x="${x}" y="${top}" width="${width}" height="${height}"/>`
+      x += width
+    }
+    x += NARROW
+  }
+  return bars
 }
 
-async function slip({ of, part, quantity, lot }) {
-  const text = (x, y, s, size = 30) =>
+function slip({ of, part, quantity, lot }) {
+  const text = (x, y, s, size = 40) =>
     `<text x="${x}" y="${y}" font-family="monospace" font-size="${size}">${s}</text>`
-  const labels = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-    <rect x="40" y="40" width="${W - 80}" height="${H - 80}" fill="none" stroke="black" stroke-width="3"/>
-    ${text(380, 130, "BON D'ACCOMPAGNEMENT MAGASIN", 36)}
-    ${text(420, 230, 'ENTREE EN STOCK OBLIGATOIRE', 36)}
-    ${text(80, 300, 'N°OF / TYPE OF :')}${text(560, 300, of)}
-    ${text(80, 540, 'REF.ARTICLE / CLASSE :')}${text(560, 540, part)}
-    ${text(80, 800, 'NUMEROS DE SERIE : M92,M93')}
-    ${text(80, 900, 'DESIGNATION :')}${text(560, 900, 'PIECE DE TEST')}
-    ${text(80, 1020, 'QUANTITE LIVREE :')}${text(420, 1020, quantity.trim())}
-    ${text(640, 1020, `LOT : ${lot}`)}
-    ${text(80, 1300, 'N° DE MAGASIN/GARE :')}${text(500, 1300, '6GH')}${text(680, 1300, 'PL6GHMGA1')}
+  const svg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+    <rect width="${W}" height="${H}" fill="white"/>
+    <rect x="53" y="53" width="${W - 106}" height="${H - 106}" fill="none" stroke="black" stroke-width="4"/>
+    ${text(507, 173, "BON D'ACCOMPAGNEMENT MAGASIN", 48)}
+    ${text(560, 307, 'ENTREE EN STOCK OBLIGATOIRE', 48)}
+    ${text(107, 400, 'N°OF / TYPE OF :')}${text(747, 400, of)}${barcode(of, 720, 427)}
+    ${text(107, 720, 'REF.ARTICLE / CLASSE :')}${text(747, 720, part)}${barcode(part, 720, 747)}
+    ${text(107, 1067, 'NUMEROS DE SERIE : M92,M93')}
+    ${text(107, 1200, 'DESIGNATION :')}${text(747, 1200, 'PIECE DE TEST')}
+    ${text(107, 1360, 'QUANTITE LIVREE :')}${text(560, 1360, quantity.trim())}${barcode(quantity, 440, 1387)}
+    ${text(853, 1360, `LOT : ${lot}`)}${barcode(lot, 827, 1387)}
+    ${text(107, 1733, 'N° DE MAGASIN/GARE :')}${text(667, 1733, '6GH')}${text(907, 1733, 'PL6GHMGA1')}
+    ${barcode('PL6GHMGA1', 880, 1760)}
   </svg>`
-  return sharp({ create: { width: W, height: H, channels: 3, background: 'white' } })
-    .composite([
-      { input: Buffer.from(labels), left: 0, top: 0 },
-      await barcode(of, 540, 320),
-      await barcode(part, 540, 560),
-      await barcode(quantity, 330, 1040),
-      await barcode(lot, 620, 1040),
-      await barcode('PL6GHMGA1', 660, 1320),
-    ])
-    .png()
-    .toBuffer()
+  return sharp(Buffer.from(svg)).png().toBuffer()
 }
 
-// How a phone sees the slip: tilted on a grey desk, out of focus, from afar, under a light.
+// How a phone sees the slip: tilted on a grey desk, out of focus, from afar (two pixels per
+// narrow bar), under a light on the part number.
 const glare = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
   <defs><radialGradient id="g"><stop offset="0" stop-color="white" stop-opacity="0.75"/>
   <stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient></defs>
-  <ellipse cx="760" cy="600" rx="420" ry="260" fill="url(#g)"/></svg>`)
+  <ellipse cx="1013" cy="800" rx="560" ry="347" fill="url(#g)"/></svg>`)
 const views = {
   straight: s => s,
   tilted: s => s.rotate(8, { background: '#555' }),
-  blurred: s => s.blur(1.5),
-  far: s => s.resize({ width: 820 }),
+  blurred: s => s.blur(2),
+  far: s => s.resize({ width: Math.round((W * 2) / NARROW) }),
   glare: s => s.composite([{ input: glare }]),
 }
 

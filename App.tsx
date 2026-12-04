@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar'
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera'
 import { type Barcode, useBarcodeScannerOutput } from 'react-native-vision-camera-barcode-scanner'
 import { toClean } from './parts'
-import { barcodeFormats, partNumber, pickPart } from './parts/scan'
+import { barcodeFormats, partNumber, pickPart, readTwice } from './parts/scan'
 
 export default function App() {
   const camera = useCameraPermission()
@@ -63,7 +63,7 @@ function Scanner({ onScan, onError }: { onScan: (code: string) => void; onError:
   }, [])
 
   // The camera sweeping onto the sheet may decode another code a few frames before the listed
-  // part, so answer 300 ms after the first part number, from every code seen until then.
+  // part, so answer 300 ms after the first part number read twice, from every code seen by then.
   const seen = useRef<string[]>([])
   const answer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(answer.current), [])
@@ -73,9 +73,10 @@ function Scanner({ onScan, onError }: { onScan: (code: string) => void; onError:
     outputResolution: 'full',
     onBarcodeScanned(barcodes: Barcode[]) {
       seen.current.push(...barcodes.map(b => b.rawValue ?? ''))
-      if (answer.current === undefined && pickPart(seen.current, toClean) !== undefined) {
+      const found = () => pickPart(readTwice(seen.current), toClean)
+      if (answer.current === undefined && found() !== undefined) {
         // seen only grows, so a part found now is still found then.
-        answer.current = setTimeout(() => onScan(pickPart(seen.current, toClean)!), 300)
+        answer.current = setTimeout(() => onScan(found()!), 300)
       }
     },
     // Called for each frame the scanner fails to read: the next frame simply tries again.
