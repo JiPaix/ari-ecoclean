@@ -1,6 +1,7 @@
-// The browsers' scanner. Chrome on Android decodes with its built-in BarcodeDetector (Google's
-// engine); Safari, which lacks it, with ZXing compiled to WebAssembly. Only a horizontal band
-// across the middle of the visible frame is decoded, at the camera's full resolution.
+// The browsers' scanner, for iPhones above all: ZXing compiled to WebAssembly decodes a
+// horizontal band across the middle of the visible frame, at the camera's full resolution.
+// Chrome on Android has a built-in BarcodeDetector, left aside: Android phones have the app,
+// with ML Kit, and one decoder spares the web its own fallbacks and time limits.
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { getZXingModule, purgeZXingModule, readBarcodes, setZXingModuleOverrides } from 'zxing-wasm/reader'
@@ -14,10 +15,6 @@ const zxingOverrides = {
 }
 setZXingModuleOverrides(zxingOverrides)
 
-type Detector = { detect(source: HTMLCanvasElement): Promise<{ rawValue: string }[]> }
-type DetectorClass = { new (options: { formats: string[] }): Detector; getSupportedFormats(): Promise<string[]> }
-const NativeDetector = (globalThis as { BarcodeDetector?: DetectorClass }).BarcodeDetector
-
 // The decoded band: the middle 40 % of the visible frame's height.
 const BAND = 0.4
 
@@ -29,7 +26,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 
 type Decode = (canvas: HTMLCanvasElement) => Promise<string[]>
 
-async function zxingDecoder(): Promise<Decode> {
+async function decoder(): Promise<Decode> {
   // Loaded now, so a failed download shows; purged then, since ZXing keeps a failed load and
   // would hand it to every retry. Purging also drops the overrides, which would send the retry
   // to ZXing's CDN: they are set again. A stalled download counts as failed.
@@ -44,40 +41,6 @@ async function zxingDecoder(): Promise<Decode> {
     const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
     const codes = await readBarcodes(image, { formats: ['Code39'], maxNumberOfSymbols: 8 })
     return codes.filter(c => c.isValid).map(c => c.text)
-  }
-}
-
-// The built-in detector where the browser has a working one for Code 39, else ZXing. A built-in
-// detector hanging on a frame (10 s for the first, which loads its model, then 2 s) or failing on
-// 10 in a row hands over to ZXing for the rest of the scan. ZXing loads meanwhile, so the switch
-// does not wait on its download; if that load failed, frames go on failing until useStallWatch
-// brings up the retry screen.
-const HUNG = 'built-in barcode detector hung'
-
-async function decoder(): Promise<Decode> {
-  let detector: Detector
-  try {
-    if (!NativeDetector || !(await NativeDetector.getSupportedFormats()).includes('code_39')) return zxingDecoder()
-    detector = new NativeDetector({ formats: ['code_39'] })
-  } catch {
-    return zxingDecoder()
-  }
-  const zxing = zxingDecoder()
-  zxing.catch(() => {})
-  let detected = false
-  let failures = 0
-  let fallback: Decode | undefined
-  return async canvas => {
-    if (fallback) return fallback(canvas)
-    try {
-      const codes = await withTimeout(detector.detect(canvas), detected ? 2000 : 10000, HUNG)
-      detected = true
-      failures = 0
-      return codes.map(b => b.rawValue)
-    } catch (error) {
-      if ((error as Error).message === HUNG || ++failures >= 10) fallback = await zxing
-      throw error
-    }
   }
 }
 
@@ -156,8 +119,16 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       await withTimeout(video.current!.play(), 5000, "la caméra n'envoie pas d'image")
       const decode = await decoder()
       setReady(true)
+      // One pass per new camera frame: a display refresh can come twice per frame, and decoding a
+      // frame twice would count one misread as two reads. Browsers without the per-frame callback
+      // (before Safari 15.4) fall back to display refreshes.
+      const el = video.current!
+      const nextFrame = () =>
+        new Promise<void>(resolve =>
+          'requestVideoFrameCallback' in el ? el.requestVideoFrameCallback(() => resolve()) : requestAnimationFrame(() => resolve()),
+        )
       while (!stopped) {
-        await new Promise(requestAnimationFrame)
+        await nextFrame()
         // A stream that restarts, after a lens switch for one, briefly has no frame.
         const { videoWidth: w, videoHeight: h } = video.current!
         if (w === 0 || h === 0) continue
