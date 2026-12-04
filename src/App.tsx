@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Image, Text, useWindowDimensions, View } from 'react-native'
+import { Image, Platform, Text, useWindowDimensions, View } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { toClean } from '../parts'
 import { partNumber } from '../parts/scan'
@@ -11,8 +11,9 @@ export default function App() {
   const { width, height } = useWindowDimensions()
 
   // A barcode across a landscape frame spans the camera sensor's long side, so it gets more
-  // pixels. The Android app is locked in landscape; a browser can only be asked to turn.
-  if (height > width) {
+  // pixels. The Android app is locked in landscape, though split screen can make its window
+  // taller than wide; a browser can only be asked to turn.
+  if (Platform.OS === 'web' && height > width) {
     return (
       <View style={styles.rotate}>
         <Text style={styles.label}>Veuillez orienter votre appareil en mode paysage</Text>

@@ -103,8 +103,8 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         }
         lastFrame = performance.now()
         const band = Math.round(h * BAND)
-        canvas.width = w
-        canvas.height = band
+        // Setting a canvas's size, even unchanged, discards and reallocates its pixels.
+        if (canvas.width !== w || canvas.height !== band) [canvas.width, canvas.height] = [w, band]
         canvas.getContext('2d', { willReadFrequently: true })!.drawImage(video.current!, 0, (h - band) / 2, w, band, 0, 0, w, band)
         addCodes(await decode(canvas))
       }

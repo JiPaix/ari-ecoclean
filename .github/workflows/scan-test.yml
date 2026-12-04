@@ -5,7 +5,7 @@ name: ML Kit self-test
 
 on:
   push:
-    branches: ['**', '!dependabot/**']
+    branches: ['**']
     paths:
       - src/**
       - index.ts

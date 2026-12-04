@@ -26,26 +26,27 @@ export function partNumber(code: string): string {
   return code.split('_')[0].split('-')[0].trim()
 }
 
-// Takes the codes of each frame and returns those read at least twice so far, in the order
-// they got there. Code 39 carries no check digit, so a misread (such as "350A3000100" for
-// "350A30000100") looks valid; it seldom repeats identically. Counting keeps each frame's
-// cost to its own codes, however long the scan lasts.
-export function confirmer(): (codes: string[]) => string[] {
+// Takes the codes of each frame and returns every code's read count so far, a code counted
+// once per frame. Counting keeps each frame's cost to its own codes, however long the scan lasts.
+export function readCounter(): (codes: string[]) => ReadonlyMap<string, number> {
   const counts = new Map<string, number>()
-  const confirmed: string[] = []
   return codes => {
-    // A code twice in one frame is still one read.
-    for (const code of new Set(codes)) {
-      const count = (counts.get(code) ?? 0) + 1
-      counts.set(code, count)
-      if (count === 2) confirmed.push(code)
-    }
-    return confirmed
+    for (const code of new Set(codes.map(c => c.trim()))) counts.set(code, (counts.get(code) ?? 0) + 1)
+    return counts
   }
 }
 
-// The part number among scanned codes: one on the cleaning list wins over any other.
-export function pickPart(codes: string[], toClean: ReadonlySet<string>): string | undefined {
-  const parts = codes.map(c => c.trim()).filter(isPartNumber)
-  return parts.find(c => toClean.has(partNumber(c))) ?? parts[0]
+// The part number to answer with, among the codes read at least minReads times: the most read,
+// a part on the cleaning list breaking a tie. Code 39 carries no check digit, so a misread (such
+// as "350A3000100" for "350A30000100") looks valid, but it seldom recurs as often as the code
+// it garbles.
+export function pickPart(reads: ReadonlyMap<string, number>, toClean: ReadonlySet<string>, minReads = 2): string | undefined {
+  let best: string | undefined
+  let bestScore = 0
+  for (const [code, count] of reads) {
+    if (count < minReads || !isPartNumber(code)) continue
+    const score = count * 2 + (toClean.has(partNumber(code)) ? 1 : 0)
+    if (score > bestScore) [best, bestScore] = [code, score]
+  }
+  return best
 }

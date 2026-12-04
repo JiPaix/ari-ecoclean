@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
-import { pickPart } from '../parts/scan.ts'
+import { pickPart, readCounter } from '../parts/scan.ts'
 import { slips } from './slips.mjs'
 
 prepareZXingModule({
@@ -19,6 +19,7 @@ for (const slip of await slips()) {
     const codes = (await readBarcodes(new Uint8Array(slip.jpg), { formats: ['Code39'], maxNumberOfSymbols: 10 }))
       .filter(c => c.isValid)
       .map(c => c.text)
-    assert.equal(pickPart(codes, toClean), slip.expected, `codes read: ${JSON.stringify(codes)}`)
+    // A still image is one frame: one read is all it can give.
+    assert.equal(pickPart(readCounter()(codes), toClean, 1), slip.expected, `codes read: ${JSON.stringify(codes)}`)
   })
 }

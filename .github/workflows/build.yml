@@ -5,8 +5,7 @@ name: Build
 
 on:
   push:
-    # Dependabot branches cannot read the signing secrets.
-    branches: ['**', '!dependabot/**']
+    branches: ['**']
     tags: ['v*']
   workflow_dispatch:
 
@@ -37,6 +36,8 @@ jobs:
       - run: npm test
 
   apk:
+    # Dependabot branches cannot read the signing secrets; their tests and web build still run.
+    if: github.actor != 'dependabot[bot]'
     needs: test
     runs-on: ubuntu-latest
     steps:

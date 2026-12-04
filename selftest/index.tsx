@@ -7,7 +7,7 @@ import { registerRootComponent } from 'expo'
 import { loadImage } from 'react-native-nitro-image'
 import { createBarcodeScanner } from 'react-native-vision-camera-barcode-scanner'
 import { toClean } from '../parts'
-import { barcodeFormats, pickPart } from '../parts/scan'
+import { barcodeFormats, pickPart, readCounter } from '../parts/scan'
 
 type Slip = { name: string; expected: string; width: number; height: number; jpg: string }
 // Written by `npm run slips` just before the test build, so a plain require: tsc never sees it.
@@ -20,7 +20,8 @@ async function run() {
     const bytes = Uint8Array.from(atob(jpg), c => c.charCodeAt(0))
     const image = await loadImage({ encodedImageData: { buffer: bytes.buffer, width, height, imageFormat: 'jpg' } })
     const codes = (await scanner.scanCodesInImageAsync(image)).map(b => b.rawValue ?? '')
-    const ok = pickPart(codes, toClean) === expected
+    // A still image is one frame: one read is all it can give.
+    const ok = pickPart(readCounter()(codes), toClean, 1) === expected
     if (ok) passed++
     console.log(`SCANTEST ${ok ? 'PASS' : 'FAIL'} ${name}: ${JSON.stringify(codes)}`)
   }
