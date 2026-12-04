@@ -15,6 +15,13 @@ const zxingOverrides = {
 }
 setZXingModuleOverrides(zxingOverrides)
 
+// ZXing keeps the module it loaded, even a failed or crashed one, and hands it to every later
+// call; purging drops it, overrides included, which would send the next load to ZXing's CDN.
+function resetZXing() {
+  purgeZXingModule()
+  setZXingModuleOverrides(zxingOverrides)
+}
+
 // The decoded band: the middle 40 % of the visible frame's height.
 const BAND = 0.4
 
@@ -27,14 +34,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 type Decode = (canvas: HTMLCanvasElement) => Promise<string[]>
 
 async function decoder(): Promise<Decode> {
-  // Loaded now, so a failed download shows; purged then, since ZXing keeps a failed load and
-  // would hand it to every retry. Purging also drops the overrides, which would send the retry
-  // to ZXing's CDN: they are set again. A stalled download counts as failed.
+  // Loaded now, so a failed or stalled download shows the retry screen, after which the retry
+  // loads afresh.
   try {
     await withTimeout(getZXingModule(), 20000, 'le lecteur de codes-barres ne se charge pas')
   } catch (error) {
-    purgeZXingModule()
-    setZXingModuleOverrides(zxingOverrides)
+    resetZXing()
     throw error
   }
   return async canvas => {
@@ -48,13 +53,26 @@ async function decoder(): Promise<Decode> {
 // which cannot focus on a slip held close; its back cameras are labelled "camera2 N, facing
 // back", the main one first. Elsewhere the browser's pick stands: on an iPhone Pro it is the
 // virtual camera that switches to the macro lens up close.
+// The first request has no time limit: it waits for the user to answer the permission prompt.
+// The later ones, with permission granted, get 10 s, and the device list 3 s.
 async function openBackCamera(): Promise<MediaStream> {
+  // Browsers expose the camera to secure pages only: https, or localhost.
+  if (!navigator.mediaDevices) throw new Error('la caméra ne fonctionne que sur une adresse https')
   const video = { width: { ideal: 2560 }, height: { ideal: 1440 } }
-  const browsersPick = () => navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: 'environment' } } })
+  // A stream granted after its request's time limit is stopped at once, or its camera stays on.
+  const request = (constraints: MediaTrackConstraints, limit?: number) => {
+    const asked = navigator.mediaDevices.getUserMedia({ video: { ...video, ...constraints } })
+    if (limit === undefined) return asked
+    return withTimeout(asked, limit, "la caméra ne s'ouvre pas").catch(error => {
+      asked.then(late => late.getTracks().forEach(t => t.stop()), () => {})
+      throw error
+    })
+  }
+  const browsersPick = (limit?: number) => request({ facingMode: { ideal: 'environment' } }, limit)
   const stream = await browsersPick()
   let backs: MediaDeviceInfo[]
   try {
-    backs = (await navigator.mediaDevices.enumerateDevices())
+    backs = (await withTimeout(navigator.mediaDevices.enumerateDevices(), 3000, 'device list'))
       .filter(d => d.kind === 'videoinput' && /back|arrière|environment/i.test(d.label))
       .sort((a, b) => a.label.localeCompare(b.label))
   } catch {
@@ -63,7 +81,7 @@ async function openBackCamera(): Promise<MediaStream> {
   const current = stream.getVideoTracks()[0].getSettings().deviceId
   if (backs.length < 2 || !backs.every(d => d.label.startsWith('camera2 ')) || backs[0].deviceId === current) return stream
   stream.getTracks().forEach(t => t.stop())
-  const main = () => navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
+  const main = () => request({ deviceId: { exact: backs[0].deviceId } }, 10000)
   // Android may not have released the first stream yet: ask again after a moment.
   try {
     return await main()
@@ -74,7 +92,7 @@ async function openBackCamera(): Promise<MediaStream> {
     return await main()
   } catch {
     // The phone refuses that camera: keep its default.
-    return browsersPick()
+    return browsersPick(10000)
   }
 }
 
@@ -97,7 +115,11 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
   // Watched once the decoder is ready: the camera and ZXing's download have their own time
   // limits before that.
   const [ready, setReady] = useState(false)
-  const decoded = useStallWatch(ready, () => onError('le lecteur de codes-barres ne répond pas'))
+  const decoded = useStallWatch(ready, () => {
+    // A crashed ZXing fails every frame; the retry loads a fresh one.
+    resetZXing()
+    onError('le lecteur de codes-barres ne répond pas')
+  })
 
   useEffect(() => {
     let stopped = false
@@ -112,7 +134,8 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       // without the API, or refusing the mode, scans with its own focus.
       const focusModes = (track.getCapabilities?.() as { focusMode?: string[] } | undefined)?.focusMode ?? []
       if (focusModes.includes('continuous')) {
-        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
+        const focus = track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })
+        await withTimeout(focus, 3000, 'focus').catch(() => {})
       }
       video.current!.srcObject = stream
       // play() waits for a first frame, which a stream that sends none never gives.
