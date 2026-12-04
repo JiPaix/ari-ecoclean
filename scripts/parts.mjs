@@ -2,15 +2,16 @@
 // or writes them to the file given as argument (the pre-commit hook's check).
 // The app adds parts/extra.json, the references the export lacks, by itself.
 import { readdirSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readSheet } from 'read-excel-file/node'
 import { isPartNumber, partNumber } from '../parts/scan.ts'
 
-const dir = new URL('../parts/', import.meta.url)
+const dir = fileURLToPath(new URL('../parts/', import.meta.url))
 const [xlsx] = readdirSync(dir)
   // Excel keeps a "~$<name>.xlsx" lock file beside a workbook it has open.
   .filter(f => f.endsWith('.xlsx') && !f.startsWith('~$'))
-  .map(f => fileURLToPath(new URL(f, dir)))
+  .map(f => join(dir, f))
   .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
 if (!xlsx) {
   console.log('parts/export.json left as is: no .xlsx export in parts/')
@@ -28,6 +29,6 @@ for (const row of rows) {
   if (isPartNumber(part)) parts.add(part)
 }
 
-const out = process.argv[2] ?? fileURLToPath(new URL('export.json', dir))
+const out = process.argv[2] ?? join(dir, 'export.json')
 writeFileSync(out, JSON.stringify([...parts].sort(), null, 2) + '\n')
 console.log(`${out}: ${parts.size} part numbers from ${xlsx}`)

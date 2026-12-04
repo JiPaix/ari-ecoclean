@@ -4,6 +4,10 @@
 # rules may bring the list they produce), and is checked against the export when there is one.
 builders='^(parts/export\.json|parts/scan\.ts|scripts/parts\.mjs)$'
 staged=$(git diff --cached --name-only)
+if ! git cat-file -e :parts/export.json 2>/dev/null; then
+  echo 'parts/export.json is removed from the index: the app needs it.' >&2
+  exit 1
+fi
 # A merge or cherry-pick brings other commits' files along: only the export check applies.
 picking=$(git rev-parse -q --verify MERGE_HEAD || git rev-parse -q --verify CHERRY_PICK_HEAD)
 if [ -z "$picking" ] && printf '%s\n' "$staged" | grep -qx parts/export.json && printf '%s\n' "$staged" | grep -qvE "$builders"; then
@@ -16,10 +20,6 @@ command -v npm >/dev/null || { echo 'pre-commit: npm not on PATH, parts/export.j
 # The list is built with the working copy's rules, so they must be the staged ones.
 if ! git diff --quiet -- parts/scan.ts scripts/parts.mjs; then
   echo 'parts/scan.ts or scripts/parts.mjs has unstaged changes: stage or stash them first.' >&2
-  exit 1
-fi
-if ! git cat-file -e :parts/export.json 2>/dev/null; then
-  echo 'parts/export.json is removed from the index: the app needs it.' >&2
   exit 1
 fi
 # Built aside, so an unstaged edit of parts/export.json is left alone.
