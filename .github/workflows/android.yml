@@ -62,10 +62,12 @@ jobs:
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       # 32- and 64-bit ARM cover every phone; the x86 builds only serve emulators.
+      # R8 stays off, as in scan-test.yml: with it, ML Kit fails to create its barcode scanner.
       # The injected signing properties replace the debug key the generated project signs with.
       - run: >-
           ./gradlew assembleRelease
           -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          -Pandroid.enableMinifyInReleaseBuilds=false
           -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.p12"
           -Pandroid.injected.signing.store.password="$PASSWORD"
           -Pandroid.injected.signing.key.alias=ecoclean

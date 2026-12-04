@@ -43,8 +43,9 @@ jobs:
       - run: npm run slips
       - run: npm pkg set main=selftest/index.tsx
       - run: npx expo prebuild --platform android --no-install
-      # The emulator runs x86_64; the generated project signs with its debug key.
-      - run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64
+      # The emulator runs x86_64; the generated project signs with its debug key. R8 stays off,
+      # as in android.yml: with it, ML Kit fails to create its barcode scanner.
+      - run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 -Pandroid.enableMinifyInReleaseBuilds=false
         working-directory: android
       - name: Let the emulator use KVM
         run: |
