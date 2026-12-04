@@ -49,3 +49,6 @@ yarn-error.*
 
 # Internal parts export: only the part numbers extracted from it are committed
 parts/*.xlsx
+
+# Fake store slips, drawn by `npm run slips` for the self-test build
+selftest/slips.json

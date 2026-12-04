@@ -3,7 +3,7 @@
 import { readdirSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { readSheet } from 'read-excel-file/node'
-import { isPartNumber, partNumber } from '../parts/partNumber.ts'
+import { isPartNumber, partNumber } from '../parts/scan.ts'
 
 const dir = new URL('../parts/', import.meta.url)
 const [xlsx] = readdirSync(dir)

@@ -2,19 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { AppState, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera'
-import { type Barcode, type TargetBarcodeFormat, useBarcodeScannerOutput } from 'react-native-vision-camera-barcode-scanner'
-import { isPartNumber, partNumber } from './parts/partNumber'
-import exportParts from './parts/export.json'
-import extraParts from './parts/extra.json'
-
-const toClean = new Set([...exportParts, ...extraParts])
-// Every barcode on the store slip is Code 39. Kept outside the component: the scanner output
-// is rebuilt whenever this array changes identity.
-const barcodeFormats: TargetBarcodeFormat[] = ['code-39']
-
-function isToClean(code: string): boolean {
-  return toClean.has(partNumber(code))
-}
+import { type Barcode, useBarcodeScannerOutput } from 'react-native-vision-camera-barcode-scanner'
+import { toClean } from './parts'
+import { barcodeFormats, partNumber, pickPart } from './parts/scan'
 
 export default function App() {
   const camera = useCameraPermission()
@@ -39,7 +29,7 @@ export default function App() {
   } else if (code === null) {
     content = <Scanner onScan={setCode} onError={setError} />
   } else {
-    const clean = isToClean(code)
+    const clean = toClean.has(partNumber(code))
     content = (
       <>
         <Text style={styles.code}>{code}</Text>
@@ -72,8 +62,8 @@ function Scanner({ onScan, onError }: { onScan: (code: string) => void; onError:
     return () => subscription.remove()
   }, [])
 
-  // A part on the list wins over any other code. The camera sweeping onto the sheet may decode
-  // another code a few frames before the listed part, so answer 300 ms after the first one.
+  // The camera sweeping onto the sheet may decode another code a few frames before the listed
+  // part, so answer 300 ms after the first part number, from every code seen until then.
   const seen = useRef<string[]>([])
   const answer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(answer.current), [])
@@ -82,9 +72,10 @@ function Scanner({ onScan, onError }: { onScan: (code: string) => void; onError:
     barcodeFormats,
     outputResolution: 'full',
     onBarcodeScanned(barcodes: Barcode[]) {
-      seen.current.push(...barcodes.map(b => b.rawValue?.trim() ?? '').filter(isPartNumber))
-      if (seen.current.length > 0 && answer.current === undefined) {
-        answer.current = setTimeout(() => onScan(seen.current.find(isToClean) ?? seen.current[0]), 300)
+      seen.current.push(...barcodes.map(b => b.rawValue ?? ''))
+      if (answer.current === undefined && pickPart(seen.current, toClean) !== undefined) {
+        // seen only grows, so a part found now is still found then.
+        answer.current = setTimeout(() => onScan(pickPart(seen.current, toClean)!), 300)
       }
     },
     // Called for each frame the scanner fails to read: the next frame simply tries again.

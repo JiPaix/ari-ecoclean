@@ -13,15 +13,20 @@
     "react-native-vision-camera-barcode-scanner": "^5.2.5"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@types/react": "~19.3.0",
     "read-excel-file": "^9.3.20",
-    "typescript": "~6.0.3"
+    "sharp": "^0.35.6",
+    "typescript": "~6.0.3",
+    "zxing-wasm": "^3.1.8"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "parts": "node scripts/parts.mjs",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "test": "node --test",
+    "slips": "node scripts/slips.mjs"
   },
   "private": true,
   "type": "module",
