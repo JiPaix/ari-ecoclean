@@ -4,12 +4,11 @@ import { AppState, StyleSheet, Text } from 'react-native'
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera'
 import { useBarcodeScannerOutput } from 'react-native-vision-camera-barcode-scanner'
 import { barcodeFormats } from '../parts/scan'
-import { Button, styles } from './ui'
+import { Button, CameraRetry, styles } from './ui'
 import { useScanAnswer } from './useScanAnswer'
 
 export function Scanner({ onScan }: { onScan: (code: string) => void }) {
   const camera = useCameraPermission()
-  const [error, setError] = useState<string | null>(null)
 
   if (!camera.hasPermission) {
     return camera.canRequestPermission ? (
@@ -18,16 +17,8 @@ export function Scanner({ onScan }: { onScan: (code: string) => void }) {
       <Text style={styles.label}>Autorisez la caméra dans les réglages du téléphone</Text>
     )
   }
-  if (error !== null) {
-    // Retrying mounts a new LiveCamera, and with it a new scanner output.
-    return (
-      <>
-        <Text style={styles.label}>Erreur de la caméra : {error}</Text>
-        <Button label="RÉESSAYER" onPress={() => setError(null)} />
-      </>
-    )
-  }
-  return <LiveCamera onScan={onScan} onError={setError} />
+  // A new LiveCamera on retry brings a new scanner output.
+  return <CameraRetry camera={onError => <LiveCamera onScan={onScan} onError={onError} />} />
 }
 
 function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onError: (message: string) => void }) {

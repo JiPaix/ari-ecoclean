@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
 
 export function Button({ label, onPress }: { label: string; onPress: () => void }) {
@@ -8,6 +9,18 @@ export function Button({ label, onPress }: { label: string; onPress: () => void 
     >
       <Text style={styles.buttonLabel}>{label}</Text>
     </Pressable>
+  )
+}
+
+// Shows the camera, or its error with a retry button; retrying mounts the camera afresh.
+export function CameraRetry({ camera }: { camera: (onError: (message: string) => void) => ReactNode }) {
+  const [error, setError] = useState<string | null>(null)
+  if (error === null) return camera(setError)
+  return (
+    <>
+      <Text style={styles.label}>Erreur de la caméra : {error}</Text>
+      <Button label="RÉESSAYER" onPress={() => setError(null)} />
+    </>
   )
 }
 

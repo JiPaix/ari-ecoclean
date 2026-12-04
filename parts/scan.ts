@@ -26,10 +26,21 @@ export function partNumber(code: string): string {
   return code.split('_')[0].split('-')[0].trim()
 }
 
-// The codes read at least twice. Code 39 carries no check digit, so a misread (such as
-// "350A3000100" for "350A30000100") looks valid; it seldom repeats identically.
-export function readTwice(codes: string[]): string[] {
-  return codes.filter((code, i) => codes.indexOf(code) !== i)
+// Takes the codes of each frame and returns those read at least twice so far, in the order
+// they got there. Code 39 carries no check digit, so a misread (such as "350A3000100" for
+// "350A30000100") looks valid; it seldom repeats identically. Counting keeps each frame's
+// cost to its own codes, however long the scan lasts.
+export function confirmer(): (codes: string[]) => string[] {
+  const counts = new Map<string, number>()
+  const confirmed: string[] = []
+  return codes => {
+    for (const code of codes) {
+      const count = (counts.get(code) ?? 0) + 1
+      counts.set(code, count)
+      if (count === 2) confirmed.push(code)
+    }
+    return confirmed
+  }
 }
 
 // The part number among scanned codes: one on the cleaning list wins over any other.

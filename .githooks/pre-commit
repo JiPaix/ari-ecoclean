@@ -1,6 +1,12 @@
 #!/bin/sh
-# Refuses a commit while parts/export.json lags the parts/*.xlsx export (kept out of git),
-# and asks for the refreshed list to be committed on its own.
+# parts/export.json holds the part numbers of the parts/*.xlsx export (kept out of git). A new
+# list goes in a commit of its own, and only once it matches the export.
+staged=$(git diff --cached --name-only)
+if [ "$staged" != parts/export.json ] && printf '%s\n' "$staged" | grep -qx parts/export.json; then
+  echo 'parts/export.json goes in a commit of its own (git commit parts/export.json).' >&2
+  exit 1
+fi
+find parts -maxdepth 1 -name '*.xlsx' ! -name '~$*' | grep -q . || exit 0
 command -v npm >/dev/null || { echo 'pre-commit: npm not on PATH, parts/export.json left unchecked' >&2; exit 0; }
 npm run -s parts >/dev/null || exit 1
 git diff --quiet -- parts/export.json && exit 0

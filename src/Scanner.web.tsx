@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
-import { Button, styles } from './ui'
+import { CameraRetry, styles } from './ui'
 import { useScanAnswer } from './useScanAnswer'
 
 // Served from public/ by the site itself (npm run wasm), not from a CDN.
@@ -46,17 +46,17 @@ async function openBackCamera(): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
 }
 
+// A hidden page, as when the user switches apps, releases the camera; Safari would otherwise
+// leave a frozen frame on return. Showing the page again opens it afresh.
 export function Scanner({ onScan }: { onScan: (code: string) => void }) {
-  const [error, setError] = useState<string | null>(null)
-  if (error !== null) {
-    return (
-      <>
-        <Text style={styles.label}>Erreur de la caméra : {error}</Text>
-        <Button label="RÉESSAYER" onPress={() => setError(null)} />
-      </>
-    )
-  }
-  return <LiveCamera onScan={onScan} onError={setError} />
+  const [visible, setVisible] = useState(document.visibilityState === 'visible')
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  if (!visible) return null
+  return <CameraRetry camera={onError => <LiveCamera onScan={onScan} onError={onError} />} />
 }
 
 function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onError: (message: string) => void }) {
@@ -71,6 +71,7 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       stream = await openBackCamera()
       if (stopped) return stream.getTracks().forEach(t => t.stop())
       const track = stream.getVideoTracks()[0]
+      track.addEventListener('ended', () => stopped || onError("la caméra s'est arrêtée"))
       // Chrome on Android can be asked to keep focusing; Safari always does.
       const focusModes = (track.getCapabilities() as { focusMode?: string[] }).focusMode ?? []
       if (focusModes.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })

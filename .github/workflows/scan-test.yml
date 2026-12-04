@@ -12,7 +12,7 @@ on:
       - app.json
       - package.json
       - package-lock.json
-      - parts/scan.ts
+      - parts/**
       - selftest/**
       - scripts/slips.mjs
       - .github/workflows/scan-test.yml

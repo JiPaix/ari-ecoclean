@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPartNumber, partNumber, pickPart, readTwice } from './scan.ts'
+import { confirmer, isPartNumber, partNumber, pickPart } from './scan.ts'
 
 // The five barcodes of a store slip, as decoded from photographed slips.
 const slip = ['20002620436', '350A37129200', '   1', '0016596056', 'PL6GHMGA1']
@@ -28,10 +28,12 @@ test('a listed part wins over another part number seen first', () => {
 })
 
 test('a code read once is not confirmed', () => {
-  const frames = [['350A3000100', '20002620436'], ['350A30000100'], ['350A30000100', '20002620436']]
-  const confirmed = readTwice(frames.flat())
+  const confirm = confirmer()
+  assert.deepEqual(confirm(['350A3000100', '20002620436']), [])
+  assert.deepEqual(confirm(['350A30000100']), [])
+  const confirmed = confirm(['350A30000100', '20002620436'])
+  assert.deepEqual(confirmed, ['350A30000100', '20002620436'])
   assert.equal(pickPart(confirmed, new Set()), '350A30000100')
-  assert.equal(pickPart(readTwice(frames[0]), new Set()), undefined)
 })
 
 test('without a listed part, the first part number answers', () => {

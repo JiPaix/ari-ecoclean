@@ -87,7 +87,7 @@ export async function slips() {
   return out
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main) {
   const all = (await slips()).map(({ jpg, ...s }) => ({ ...s, jpg: jpg.toString('base64') }))
   writeFileSync(new URL('../selftest/slips.json', import.meta.url), JSON.stringify(all))
   console.log(`selftest/slips.json: ${all.length} slips`)
