@@ -53,6 +53,8 @@ async function decoder(): Promise<Decode> {
 // which cannot focus on a slip held close; its back cameras are labelled "camera2 N, facing
 // back", the main one first. Elsewhere the browser's pick stands: on an iPhone Pro it is the
 // virtual camera that switches to the macro lens up close.
+const DENIED = "autorisez la caméra pour ce site dans les réglages du navigateur"
+
 // A camera request gets 10 s, and the device list 3 s. The first request waits as long as the
 // user takes on the permission prompt, or 60 s where the browser does not say whether it will ask.
 // Once the scanner has closed (closed() true), the opening stops and releases what it holds.
@@ -78,7 +80,11 @@ async function openBackCamera(closed: () => boolean): Promise<MediaStream> {
   // Safari before 16 has no navigator.permissions: the then() turns that TypeError into "unknown".
   const query = Promise.resolve().then(() => navigator.permissions.query({ name: 'camera' as PermissionName }))
   const permission = await withTimeout(query, 1000, 'permission').then(p => p.state, () => 'unknown')
-  const stream = await browsersPick(permission === 'prompt' ? undefined : permission === 'granted' ? 10000 : 60000)
+  if (permission === 'denied') throw new Error(DENIED)
+  bail()
+  const stream = await browsersPick(permission === 'prompt' ? undefined : permission === 'granted' ? 10000 : 60000).catch(error => {
+    throw error instanceof DOMException && error.name === 'NotAllowedError' ? new Error(DENIED) : error
+  })
   bail(stream)
   let backs: MediaDeviceInfo[]
   try {
@@ -104,7 +110,9 @@ async function openBackCamera(closed: () => boolean): Promise<MediaStream> {
     return await main()
   } catch {
     bail()
-    // The phone refuses that camera: keep its default.
+    // The phone refuses that camera: keep its default, once the last attempt has released it.
+    await new Promise(resolve => setTimeout(resolve, 500))
+    bail()
     return browsersPick(10000)
   }
 }
@@ -159,13 +167,14 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       await withTimeout(video.current!.play(), 5000, "la caméra n'envoie pas d'image")
       const decode = await decoder()
       setReady(true)
-      // One pass per new camera frame: a display refresh can come twice per frame, and decoding a
-      // frame twice would count one misread as two reads. Browsers without the per-frame callback
-      // (before Safari 15.4) fall back to display refreshes.
+      // One pass per new camera frame: decoding a frame twice would count one misread as two
+      // reads. Browsers without the per-frame callback (before Safari 15.4) wait one frame
+      // interval instead.
       const el = video.current!
+      const frameInterval = 1000 / (track.getSettings().frameRate || 30)
       const nextFrame = () =>
         new Promise<void>(resolve =>
-          'requestVideoFrameCallback' in el ? el.requestVideoFrameCallback(() => resolve()) : requestAnimationFrame(() => resolve()),
+          'requestVideoFrameCallback' in el ? el.requestVideoFrameCallback(() => resolve()) : setTimeout(resolve, frameInterval),
         )
       while (!stopped) {
         await nextFrame()

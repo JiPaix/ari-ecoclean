@@ -10,20 +10,6 @@ import { useStallWatch } from './useStallWatch'
 
 export function Scanner({ onScan }: { onScan: (code: string) => void }) {
   const camera = useCameraPermission()
-
-  if (!camera.hasPermission) {
-    return camera.canRequestPermission ? (
-      <Button label="AUTORISER LA CAMÉRA" onPress={camera.requestPermission} />
-    ) : (
-      <Text style={styles.label}>Autorisez la caméra dans les réglages du téléphone</Text>
-    )
-  }
-  // A new LiveCamera on retry brings a new scanner output.
-  return <CameraRetry camera={onError => <LiveCamera onScan={onScan} onError={onError} />} />
-}
-
-function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onError: (message: string) => void }) {
-  const device = useCameraDevice('back')
   const [foreground, setForeground] = useState(AppState.currentState === 'active')
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'))
@@ -32,9 +18,26 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
     return () => subscription.remove()
   }, [])
 
+  if (!camera.hasPermission) {
+    return camera.canRequestPermission ? (
+      <Button label="AUTORISER LA CAMÉRA" onPress={camera.requestPermission} />
+    ) : (
+      <Text style={styles.label}>Autorisez la caméra dans les réglages du téléphone</Text>
+    )
+  }
+  // In the background the camera is released; back in the foreground, as after a retry, a new
+  // LiveCamera starts afresh: scanner output, read counts and stall watch.
+  if (!foreground) return null
+  return <CameraRetry camera={onError => <LiveCamera onScan={onScan} onError={onError} />} />
+}
+
+function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onError: (message: string) => void }) {
+  const device = useCameraDevice('back')
   const addCodes = useScanAnswer(onScan)
   // Watched from the start, so a camera list that never comes also ends on the retry screen.
-  const decoded = useStallWatch(foreground, () => onError('le lecteur de codes-barres ne répond pas'))
+  const decoded = useStallWatch(true, () =>
+    onError(device === undefined ? 'la caméra arrière est introuvable' : 'le lecteur de codes-barres ne répond pas'),
+  )
   const output = useBarcodeScannerOutput({
     barcodeFormats,
     outputResolution: 'full',
@@ -51,7 +54,7 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
   return (
     <Camera
       style={StyleSheet.absoluteFill}
-      isActive={foreground}
+      isActive
       device={device}
       outputs={[output]}
       onError={e => onError(e.message)}
