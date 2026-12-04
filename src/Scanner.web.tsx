@@ -53,8 +53,8 @@ async function decoder(): Promise<Decode> {
 // which cannot focus on a slip held close; its back cameras are labelled "camera2 N, facing
 // back", the main one first. Elsewhere the browser's pick stands: on an iPhone Pro it is the
 // virtual camera that switches to the macro lens up close.
-// The first request has no time limit: it waits for the user to answer the permission prompt.
-// The later ones, with permission granted, get 10 s, and the device list 3 s.
+// A camera request gets 10 s, and the device list 3 s, except the first request while the camera
+// permission is still to be granted: it waits for the user to answer the prompt.
 async function openBackCamera(): Promise<MediaStream> {
   // Browsers expose the camera to secure pages only: https, or localhost.
   if (!navigator.mediaDevices) throw new Error('la caméra ne fonctionne que sur une adresse https')
@@ -69,7 +69,12 @@ async function openBackCamera(): Promise<MediaStream> {
     })
   }
   const browsersPick = (limit?: number) => request({ facingMode: { ideal: 'environment' } }, limit)
-  const stream = await browsersPick()
+  // Safari before 16 has no navigator.permissions: the then() turns that TypeError into "not granted".
+  const query = Promise.resolve().then(() => navigator.permissions.query({ name: 'camera' as PermissionName }))
+  const granted = await withTimeout(query, 1000, 'permission')
+    .then(permission => permission.state === 'granted')
+    .catch(() => false)
+  const stream = await browsersPick(granted ? 10000 : undefined)
   let backs: MediaDeviceInfo[]
   try {
     backs = (await withTimeout(navigator.mediaDevices.enumerateDevices(), 3000, 'device list'))

@@ -31,7 +31,8 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
   }, [])
 
   const addCodes = useScanAnswer(onScan)
-  const decoded = useStallWatch(foreground && device !== undefined, () => onError('le lecteur de codes-barres ne répond pas'))
+  // Watched from the start, so a camera list that never comes also ends on the retry screen.
+  const decoded = useStallWatch(foreground, () => onError('le lecteur de codes-barres ne répond pas'))
   const output = useBarcodeScannerOutput({
     barcodeFormats,
     outputResolution: 'full',
