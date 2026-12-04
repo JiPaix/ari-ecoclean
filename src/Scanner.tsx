@@ -35,7 +35,7 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
     outputResolution: 'full',
     onBarcodeScanned: barcodes => addCodes(barcodes.map(b => b.rawValue ?? '')),
     // Called for each frame the scanner fails to read: the next frame simply tries again.
-    onError: e => console.warn(e),
+    onError: () => {},
   })
 
   if (device === undefined) return <Text style={styles.label}>Ouverture de la caméra…</Text>

@@ -37,9 +37,14 @@ async function decoder(): Promise<(canvas: HTMLCanvasElement) => Promise<string[
 async function openBackCamera(): Promise<MediaStream> {
   const video = { width: { ideal: 2560 }, height: { ideal: 1440 } }
   const stream = await navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: 'environment' } } })
-  const backs = (await navigator.mediaDevices.enumerateDevices())
-    .filter(d => d.kind === 'videoinput' && /back|arrière|environment/i.test(d.label))
-    .sort((a, b) => a.label.localeCompare(b.label))
+  let backs: MediaDeviceInfo[]
+  try {
+    backs = (await navigator.mediaDevices.enumerateDevices())
+      .filter(d => d.kind === 'videoinput' && /back|arrière|environment/i.test(d.label))
+      .sort((a, b) => a.label.localeCompare(b.label))
+  } catch {
+    return stream
+  }
   const current = stream.getVideoTracks()[0].getSettings().deviceId
   if (backs.length < 2 || backs[0].deviceId === current) return stream
   stream.getTracks().forEach(t => t.stop())
@@ -77,17 +82,26 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       if (stopped) return stream.getTracks().forEach(t => t.stop())
       const track = stream.getVideoTracks()[0]
       track.addEventListener('ended', () => stopped || onError("la caméra s'est arrêtée"))
-      // Chrome on Android can be asked to keep focusing; Safari always does.
-      const focusModes = (track.getCapabilities() as { focusMode?: string[] }).focusMode ?? []
-      if (focusModes.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] })
+      // Chrome on Android can be asked to keep focusing; Safari always does. Optional: a browser
+      // without the API, or refusing the mode, scans with its own focus.
+      const focusModes = (track.getCapabilities?.() as { focusMode?: string[] } | undefined)?.focusMode ?? []
+      if (focusModes.includes('continuous')) {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
+      }
       video.current!.srcObject = stream
       await video.current!.play()
       const decode = await decoder()
+      let lastFrame = performance.now()
       while (!stopped) {
         await new Promise(requestAnimationFrame)
-        // A stream that restarts, after a lens switch for one, briefly has no frame.
+        // A stream that restarts, after a lens switch for one, briefly has no frame; one that
+        // stays without for 5 s brings up the retry screen.
         const { videoWidth: w, videoHeight: h } = video.current!
-        if (w === 0 || h === 0) continue
+        if (w === 0 || h === 0) {
+          if (performance.now() - lastFrame > 5000) throw new Error("la caméra n'envoie pas d'image")
+          continue
+        }
+        lastFrame = performance.now()
         const band = Math.round(h * BAND)
         canvas.width = w
         canvas.height = band
