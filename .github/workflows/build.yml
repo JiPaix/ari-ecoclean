@@ -123,6 +123,10 @@ jobs:
   pages:
     if: github.ref == 'refs/heads/main'
     needs: web
+    # A deployment cut short can stay stuck: a newer push waits for it rather than cancel it.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       pages: write

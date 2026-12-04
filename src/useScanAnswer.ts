@@ -10,13 +10,13 @@ export function useScanAnswer(onScan: (code: string) => void): (codes: string[])
   const answer = useRef<ReturnType<typeof setTimeout>>(undefined)
   // A decode still running when the scanner closes must not answer afterwards.
   const closed = useRef(false)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    closed.current = false
+    return () => {
       closed.current = true
       clearTimeout(answer.current)
-    },
-    [],
-  )
+    }
+  }, [])
 
   return useCallback(
     codes => {

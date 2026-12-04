@@ -1,28 +1,36 @@
 // The browsers' scanner. Chrome on Android decodes with its built-in BarcodeDetector (Google's
 // engine); Safari, which lacks it, with ZXing compiled to WebAssembly. Only a horizontal band
-// across the middle of the frame is decoded, at the camera's full resolution.
+// across the middle of the visible frame is decoded, at the camera's full resolution.
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
+import { getZXingModule, purgeZXingModule, readBarcodes, setZXingModuleOverrides } from 'zxing-wasm/reader'
 import { CameraRetry, styles } from './ui'
 import { useScanAnswer } from './useScanAnswer'
 
 // Served from public/ by the site itself (npm run wasm), not from a CDN.
-prepareZXingModule({
-  overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? `${process.env.EXPO_BASE_URL}/${path}` : prefix + path) },
+setZXingModuleOverrides({
+  locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? `${process.env.EXPO_BASE_URL}/${path}` : prefix + path),
 })
 
 type Detector = { detect(source: HTMLCanvasElement): Promise<{ rawValue: string }[]> }
 type DetectorClass = { new (options: { formats: string[] }): Detector; getSupportedFormats(): Promise<string[]> }
 const NativeDetector = (globalThis as { BarcodeDetector?: DetectorClass }).BarcodeDetector
 
-// The decoded band: the middle 40 % of the frame's height.
+// The decoded band: the middle 40 % of the visible frame's height.
 const BAND = 0.4
 
 async function decoder(): Promise<(canvas: HTMLCanvasElement) => Promise<string[]>> {
   if (NativeDetector && (await NativeDetector.getSupportedFormats()).includes('code_39')) {
     const detector = new NativeDetector({ formats: ['code_39'] })
     return async canvas => (await detector.detect(canvas)).map(b => b.rawValue)
+  }
+  // Loaded now, so a failed download brings up the retry screen; purged then, since ZXing keeps a
+  // failed load and would hand it to every retry.
+  try {
+    await getZXingModule()
+  } catch (error) {
+    purgeZXingModule()
+    throw error
   }
   return async canvas => {
     const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
@@ -48,10 +56,17 @@ async function openBackCamera(): Promise<MediaStream> {
   const current = stream.getVideoTracks()[0].getSettings().deviceId
   if (backs.length < 2 || backs[0].deviceId === current) return stream
   stream.getTracks().forEach(t => t.stop())
+  const main = () => navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
+  // Android may not have released the first stream yet: ask again after a moment.
   try {
-    return await navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
+    return await main()
   } catch {
-    // Some phones refuse that camera, or have not released the first one yet: keep the default.
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  try {
+    return await main()
+  } catch {
+    // The phone refuses that camera: keep its default.
     return navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: 'environment' } } })
   }
 }
@@ -102,11 +117,19 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
           continue
         }
         lastFrame = performance.now()
-        const band = Math.round(h * BAND)
+        // The video covers its box: a box wider than the frame hides the frame's top and bottom,
+        // a narrower one its sides. The band is the middle of the part on screen, as shaded.
+        const { clientWidth: bw, clientHeight: bh } = video.current!
+        const scale = Math.max(bw / w, bh / h)
+        const width = Math.round(Math.min(w, bw / scale))
+        const band = Math.round(Math.min(h, bh / scale) * BAND)
         // Setting a canvas's size, even unchanged, discards and reallocates its pixels.
-        if (canvas.width !== w || canvas.height !== band) [canvas.width, canvas.height] = [w, band]
-        canvas.getContext('2d', { willReadFrequently: true })!.drawImage(video.current!, 0, (h - band) / 2, w, band, 0, 0, w, band)
-        addCodes(await decode(canvas))
+        if (canvas.width !== width || canvas.height !== band) [canvas.width, canvas.height] = [width, band]
+        canvas
+          .getContext('2d', { willReadFrequently: true })!
+          .drawImage(video.current!, (w - width) / 2, (h - band) / 2, width, band, 0, 0, width, band)
+        // A frame the decoder fails on is skipped, as on Android: the next one tries again.
+        addCodes(await decode(canvas).catch(() => []))
       }
     })().catch(e => stopped || onError(e instanceof Error ? e.message : String(e)))
     return () => {
