@@ -53,9 +53,10 @@ async function decoder(): Promise<Decode> {
 // which cannot focus on a slip held close; its back cameras are labelled "camera2 N, facing
 // back", the main one first. Elsewhere the browser's pick stands: on an iPhone Pro it is the
 // virtual camera that switches to the macro lens up close.
-// A camera request gets 10 s, and the device list 3 s, except the first request while the camera
-// permission is still to be granted: it waits for the user to answer the prompt.
-async function openBackCamera(): Promise<MediaStream> {
+// A camera request gets 10 s, and the device list 3 s. The first request waits as long as the
+// user takes on the permission prompt, or 60 s where the browser does not say whether it will ask.
+// Once the scanner has closed (closed() true), the opening stops and releases what it holds.
+async function openBackCamera(closed: () => boolean): Promise<MediaStream> {
   // Browsers expose the camera to secure pages only: https, or localhost.
   if (!navigator.mediaDevices) throw new Error('la caméra ne fonctionne que sur une adresse https')
   const video = { width: { ideal: 2560 }, height: { ideal: 1440 } }
@@ -69,12 +70,16 @@ async function openBackCamera(): Promise<MediaStream> {
     })
   }
   const browsersPick = (limit?: number) => request({ facingMode: { ideal: 'environment' } }, limit)
-  // Safari before 16 has no navigator.permissions: the then() turns that TypeError into "not granted".
+  const bail = (held?: MediaStream) => {
+    if (!closed()) return
+    held?.getTracks().forEach(t => t.stop())
+    throw new Error('scanner closed')
+  }
+  // Safari before 16 has no navigator.permissions: the then() turns that TypeError into "unknown".
   const query = Promise.resolve().then(() => navigator.permissions.query({ name: 'camera' as PermissionName }))
-  const granted = await withTimeout(query, 1000, 'permission')
-    .then(permission => permission.state === 'granted')
-    .catch(() => false)
-  const stream = await browsersPick(granted ? 10000 : undefined)
+  const permission = await withTimeout(query, 1000, 'permission').then(p => p.state, () => 'unknown')
+  const stream = await browsersPick(permission === 'prompt' ? undefined : permission === 'granted' ? 10000 : 60000)
+  bail(stream)
   let backs: MediaDeviceInfo[]
   try {
     backs = (await withTimeout(navigator.mediaDevices.enumerateDevices(), 3000, 'device list'))
@@ -83,6 +88,7 @@ async function openBackCamera(): Promise<MediaStream> {
   } catch {
     return stream
   }
+  bail(stream)
   const current = stream.getVideoTracks()[0].getSettings().deviceId
   if (backs.length < 2 || !backs.every(d => d.label.startsWith('camera2 ')) || backs[0].deviceId === current) return stream
   stream.getTracks().forEach(t => t.stop())
@@ -93,9 +99,11 @@ async function openBackCamera(): Promise<MediaStream> {
   } catch {
     await new Promise(resolve => setTimeout(resolve, 500))
   }
+  bail()
   try {
     return await main()
   } catch {
+    bail()
     // The phone refuses that camera: keep its default.
     return browsersPick(10000)
   }
@@ -108,6 +116,8 @@ export function Scanner({ onScan }: { onScan: (code: string) => void }) {
   useEffect(() => {
     const update = () => setVisible(document.visibilityState === 'visible')
     document.addEventListener('visibilitychange', update)
+    // A change between the first render and the subscription would otherwise be missed.
+    update()
     return () => document.removeEventListener('visibilitychange', update)
   }, [])
   if (!visible) return null
@@ -120,9 +130,11 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
   // Watched once the decoder is ready: the camera and ZXing's download have their own time
   // limits before that.
   const [ready, setReady] = useState(false)
+  const decodeFailing = useRef(false)
   const decoded = useStallWatch(ready, () => {
-    // A crashed ZXing fails every frame; the retry loads a fresh one.
-    resetZXing()
+    // A crashed ZXing fails every frame: the retry loads a fresh one. A stall without failed
+    // decodes (no frames) keeps the module, sparing a new download.
+    if (decodeFailing.current) resetZXing()
     onError('le lecteur de codes-barres ne répond pas')
   })
 
@@ -131,7 +143,7 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
     let stream: MediaStream | undefined
     const canvas = document.createElement('canvas')
     ;(async () => {
-      stream = await openBackCamera()
+      stream = await openBackCamera(() => stopped)
       if (stopped) return stream.getTracks().forEach(t => t.stop())
       const track = stream.getVideoTracks()[0]
       track.addEventListener('ended', () => stopped || onError("la caméra s'est arrêtée"))
@@ -175,10 +187,11 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         // A frame the decoder fails on is skipped, as on Android: the next one tries again.
         await decode(canvas).then(
           codes => {
+            decodeFailing.current = false
             decoded()
             addCodes(codes)
           },
-          () => {},
+          () => (decodeFailing.current = true),
         )
       }
     })().catch(e => stopped || onError(e instanceof Error ? e.message : String(e)))

@@ -27,6 +27,8 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
   const [foreground, setForeground] = useState(AppState.currentState === 'active')
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'))
+    // A change between the first render and the subscription would otherwise be missed.
+    setForeground(AppState.currentState === 'active')
     return () => subscription.remove()
   }, [])
 

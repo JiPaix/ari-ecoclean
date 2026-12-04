@@ -19,7 +19,7 @@ if (!xlsx) {
 }
 
 const [header, ...rows] = await readSheet(xlsx)
-const column = header.indexOf('ahnumber')
+const column = header?.indexOf('ahnumber') ?? -1
 if (column < 0) throw new Error(`No "ahnumber" column in ${xlsx}`)
 
 const parts = new Set()
