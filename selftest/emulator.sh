@@ -19,4 +19,4 @@ done
 log | grep SCANTEST
 # The verdict comes from the final count, which no earlier line pushed out of the log can hide.
 done=$(log | sed -n 's/.*SCANTEST DONE \([0-9]*\)\/\([0-9]*\).*/\1 \2/p' | tail -1)
-[ -n "$done" ] && [ "${done% *}" = "${done#* }" ]
+[ -n "$done" ] && [ "${done#* }" -gt 0 ] && [ "${done% *}" = "${done#* }" ]

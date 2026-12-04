@@ -20,31 +20,44 @@ const NativeDetector = (globalThis as { BarcodeDetector?: DetectorClass }).Barco
 // The decoded band: the middle 40 % of the visible frame's height.
 const BAND = 0.4
 
-async function decoder(): Promise<(canvas: HTMLCanvasElement) => Promise<string[]>> {
-  if (NativeDetector && (await NativeDetector.getSupportedFormats()).includes('code_39')) {
+// Set once the built-in detector failed for 5 s, so the retry decodes with ZXing instead.
+let nativeDetectorFailed = false
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)))
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+type Decode = (canvas: HTMLCanvasElement) => Promise<string[]>
+
+async function decoder(): Promise<{ decode: Decode; native: boolean }> {
+  if (NativeDetector && !nativeDetectorFailed && (await NativeDetector.getSupportedFormats()).includes('code_39')) {
     const detector = new NativeDetector({ formats: ['code_39'] })
-    return async canvas => (await detector.detect(canvas)).map(b => b.rawValue)
+    return { decode: async canvas => (await detector.detect(canvas)).map(b => b.rawValue), native: true }
   }
   // Loaded now, so a failed download brings up the retry screen; purged then, since ZXing keeps a
   // failed load and would hand it to every retry. Purging also drops the overrides, which would
-  // send the retry to ZXing's CDN: they are set again.
+  // send the retry to ZXing's CDN: they are set again. A stalled download counts as failed.
   try {
-    await getZXingModule()
+    await withTimeout(getZXingModule(), 20000, 'le lecteur de codes-barres ne se charge pas')
   } catch (error) {
     purgeZXingModule()
     setZXingModuleOverrides(zxingOverrides)
     throw error
   }
-  return async canvas => {
+  const decode: Decode = async canvas => {
     const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
     const codes = await readBarcodes(image, { formats: ['Code39'], maxNumberOfSymbols: 8 })
     return codes.filter(c => c.isValid).map(c => c.text)
   }
+  return { decode, native: false }
 }
 
-// The back camera at the highest resolution it offers. Among several back cameras (wide,
-// ultra-wide, telephoto), the first by label is the main one on iPhones ("Back Camera") and on
-// Android ("camera2 0"); the ultra-wide cannot focus on a slip held close.
+// The back camera at the highest resolution it offers. Chrome on Android may pick an ultra-wide,
+// which cannot focus on a slip held close; its back cameras are labelled "camera2 N, facing
+// back", the main one first. Elsewhere the browser's pick stands: on an iPhone Pro it is the
+// virtual camera that switches to the macro lens up close.
 async function openBackCamera(): Promise<MediaStream> {
   const video = { width: { ideal: 2560 }, height: { ideal: 1440 } }
   const stream = await navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: { ideal: 'environment' } } })
@@ -57,7 +70,7 @@ async function openBackCamera(): Promise<MediaStream> {
     return stream
   }
   const current = stream.getVideoTracks()[0].getSettings().deviceId
-  if (backs.length < 2 || backs[0].deviceId === current) return stream
+  if (backs.length < 2 || !backs.every(d => d.label.startsWith('camera2 ')) || backs[0].deviceId === current) return stream
   stream.getTracks().forEach(t => t.stop())
   const main = () => navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: backs[0].deviceId } } })
   // Android may not have released the first stream yet: ask again after a moment.
@@ -108,12 +121,9 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
       }
       video.current!.srcObject = stream
       // play() waits for a first frame, which a stream that sends none never gives.
-      let noFrame: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([
-        video.current!.play(),
-        new Promise((_, reject) => (noFrame = setTimeout(() => reject(new Error("la caméra n'envoie pas d'image")), 5000))),
-      ]).finally(() => clearTimeout(noFrame))
-      const decode = await decoder()
+      await withTimeout(video.current!.play(), 5000, "la caméra n'envoie pas d'image")
+      const { decode, native } = await decoder()
+      let lastDecoded = performance.now()
       let lastFrame = performance.now()
       while (!stopped) {
         await new Promise(requestAnimationFrame)
@@ -128,6 +138,7 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         // The video covers its box: a box wider than the frame hides the frame's top and bottom,
         // a narrower one its sides. The band is the middle of the part on screen, as shaded.
         const { clientWidth: bw, clientHeight: bh } = video.current!
+        if (bw === 0 || bh === 0) continue
         const scale = Math.max(bw / w, bh / h)
         const width = Math.round(Math.min(w, bw / scale))
         const band = Math.round(Math.min(h, bh / scale) * BAND)
@@ -136,8 +147,17 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         canvas
           .getContext('2d', { willReadFrequently: true })!
           .drawImage(video.current!, (w - width) / 2, (h - band) / 2, width, band, 0, 0, width, band)
-        // A frame the decoder fails on is skipped, as on Android: the next one tries again.
-        addCodes(await decode(canvas).catch(() => []))
+        // A frame the decoder fails on is skipped, as on Android: the next one tries again. A
+        // decoder failing on every frame for 5 s brings up the retry screen.
+        const codes = await decode(canvas).then(
+          c => ((lastDecoded = performance.now()), c),
+          () => [],
+        )
+        if (performance.now() - lastDecoded > 5000) {
+          nativeDetectorFailed ||= native
+          throw new Error('le lecteur de codes-barres ne répond pas')
+        }
+        addCodes(codes)
       }
     })().catch(e => stopped || onError(e instanceof Error ? e.message : String(e)))
     return () => {

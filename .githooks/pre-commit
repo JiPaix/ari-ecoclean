@@ -18,6 +18,10 @@ if ! git diff --quiet -- parts/scan.ts scripts/parts.mjs; then
   echo 'parts/scan.ts or scripts/parts.mjs has unstaged changes: stage or stash them first.' >&2
   exit 1
 fi
+if ! git cat-file -e :parts/export.json 2>/dev/null; then
+  echo 'parts/export.json is removed from the index: the app needs it.' >&2
+  exit 1
+fi
 # Built aside, so an unstaged edit of parts/export.json is left alone.
 built=$(mktemp)
 trap 'rm -f "$built"' EXIT
