@@ -25,6 +25,10 @@ function resetZXing() {
 // The decoded band: the middle 40 % of the visible frame's height.
 const BAND = 0.4
 
+// Below 1280 pixels on its long side, a camera image reads no store slip: a bar of the code
+// gets thinner than a pixel, and up close, where it would not, the camera cannot focus.
+const MIN_LONG_SIDE = 1280
+
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)))
@@ -140,6 +144,8 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
   // Watched once the decoder is ready: the camera and ZXing's download have their own time
   // limits before that.
   const [ready, setReady] = useState(false)
+  // The camera image's size, while too small to read from.
+  const [small, setSmall] = useState<string | null>(null)
   const decodeFailing = useRef(false)
   const decoded = useStallWatch(ready, () => {
     // A crashed ZXing fails every frame: the retry loads a fresh one. A stall without failed
@@ -183,6 +189,7 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         // A stream that restarts, after a lens switch for one, briefly has no frame.
         const { videoWidth: w, videoHeight: h } = video.current!
         if (w === 0 || h === 0) continue
+        setSmall(Math.max(w, h) < MIN_LONG_SIDE ? `${w}×${h}` : null)
         // The video covers its box: a box wider than the frame hides the frame's top and bottom,
         // a narrower one its sides. The band is the middle of the part on screen, as shaded.
         const { clientWidth: bw, clientHeight: bh } = video.current!
@@ -218,7 +225,13 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
     <View style={StyleSheet.absoluteFill}>
       {/* playsInline keeps Safari from opening the stream full screen. */}
       <video ref={video} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-      <View style={[local.shade, { top: 0, height: `${shade * 100}%` }]} />
+      <View style={[local.shade, { top: 0, height: `${shade * 100}%` }]}>
+        {small && (
+          <Text style={styles.label}>
+            Image de la caméra trop petite ({small}) : essayez Chrome sur Android, Safari sur iPhone
+          </Text>
+        )}
+      </View>
       <View style={[local.shade, { bottom: 0, height: `${shade * 100}%` }]}>
         <Text style={styles.label}>Placez le code-barres de la référence dans la bande claire</Text>
       </View>
