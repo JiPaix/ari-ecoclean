@@ -44,7 +44,9 @@ async function decoder(): Promise<Decode> {
   }
   return async canvas => {
     const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
-    const codes = await readBarcodes(image, { formats: ['Code39'], maxNumberOfSymbols: 8 })
+    // The code lies along the band: searching it at a right angle doubles the time per image
+    // and reads nothing more.
+    const codes = await readBarcodes(image, { formats: ['Code39'], maxNumberOfSymbols: 8, tryRotate: false })
     return codes.filter(c => c.isValid).map(c => c.text)
   }
 }
