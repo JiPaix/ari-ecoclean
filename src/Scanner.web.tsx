@@ -190,9 +190,10 @@ function LiveCamera({ onScan, onError }: { onScan: (code: string) => void; onErr
         const band = Math.round(Math.min(h, bh / scale) * BAND)
         // Setting a canvas's size, even unchanged, discards and reallocates its pixels.
         if (canvas.width !== width || canvas.height !== band) [canvas.width, canvas.height] = [width, band]
+        // From a whole pixel: a copy starting half a pixel in blurs every bar of the code.
         canvas
           .getContext('2d', { willReadFrequently: true })!
-          .drawImage(video.current!, (w - width) / 2, (h - band) / 2, width, band, 0, 0, width, band)
+          .drawImage(video.current!, Math.round((w - width) / 2), Math.round((h - band) / 2), width, band, 0, 0, width, band)
         // A frame the decoder fails on is skipped, as on Android: the next one tries again.
         await decode(canvas).then(
           codes => {
